@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Depends on @absolutejs/telemetry 0.4.0, so an app installs one copy"
+				}
+			],
+			"date": "2026-12-10",
+			"version": "0.15.2"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "License: production use depends on good standing under any commercial agreement with the Licensor, and the license gains a termination clause with a 30-day cure period"
 				}

@@ -390,6 +390,10 @@ describe("createHibernatingIsolatePool", () => {
   test("hibernating an in-flight key waits for the call to settle", async () => {
     pool = createHibernatingIsolatePool({ hibernateAfterMs: 0 });
     let resolveCall: (() => void) | null = null;
+    let markParked: () => void = () => {};
+    const parked = new Promise<void>((resolve) => {
+      markParked = resolve;
+    });
     const inflight = pool.run("a", async (context) => {
       const fn = await context.compileCallable(
         `(args) => { this.value = args.v; return args.v }`,
@@ -397,12 +401,15 @@ describe("createHibernatingIsolatePool", () => {
       const result = await fn.call([{ v: 7 }]);
       await new Promise<void>((resolve) => {
         resolveCall = resolve;
+        markParked();
       });
       return result;
     });
     // Let the call register before we kick off hibernation. Otherwise
-    // hibernate may see entries empty and return as a no-op.
-    await waitMs(50);
+    // hibernate may see entries empty and return as a no-op. Wait for the
+    // call itself to park rather than a fixed delay: spawning the isolate
+    // can take longer than any fixed delay when the suite runs under load.
+    await parked;
     expect(pool.stats().active).toBe(1);
 
     const hibernatePromise = pool.hibernate("a");
