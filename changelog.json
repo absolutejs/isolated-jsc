@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Expose the local JavaScriptCore resolver to focused Doctor checks without reporting system paths."
+				}
+			],
+			"date": "2026-12-16",
+			"version": "0.15.4"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Expose a contract 2 package manifest for discovery by developers, agent catalogs and Doctor."
 				}
 			],

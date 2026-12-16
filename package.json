@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/isolated-jsc",
-  "version": "0.15.3",
+  "version": "0.15.4",
   "description": "JavaScriptCore-native sandbox for Bun — heap-isolated execution for untrusted code, isolated-vm-shaped API",
   "repository": {
     "type": "git",
@@ -35,7 +35,7 @@
     "ai-agent"
   ],
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/worker.ts src/doctor.ts --outdir dist --sourcemap --target=bun && tsc --project tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts src/diagnostics.ts src/worker.ts src/doctor.ts --outdir dist --sourcemap --target=bun && tsc --project tsconfig.build.json",
     "test": "ISOLATED_JSC_BACKEND=worker bun test tests/",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"./**/*.{ts,json,md}\"",
@@ -68,7 +68,12 @@
       "import": "./manifest.mjs",
       "default": "./manifest.mjs"
     },
-    "./manifest.json": "./manifest.json"
+    "./manifest.json": "./manifest.json",
+    "./diagnostics": {
+      "types": "./dist/diagnostics.d.ts",
+      "import": "./dist/diagnostics.js",
+      "default": "./dist/diagnostics.js"
+    }
   },
   "files": [
     "BENCHMARKS.md",
@@ -87,6 +92,7 @@
     "manifest.d.mts"
   ],
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorContract": 1
   }
 }
