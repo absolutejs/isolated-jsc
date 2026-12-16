@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/isolated-jsc",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "JavaScriptCore-native sandbox for Bun — heap-isolated execution for untrusted code, isolated-vm-shaped API",
   "repository": {
     "type": "git",
@@ -62,7 +62,13 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    }
+    },
+    "./manifest": {
+      "types": "./manifest.d.mts",
+      "import": "./manifest.mjs",
+      "default": "./manifest.mjs"
+    },
+    "./manifest.json": "./manifest.json"
   },
   "files": [
     "BENCHMARKS.md",
@@ -75,6 +81,12 @@
     "SNAPSHOT_RESEARCH.md",
     "changelog.json",
     "dist",
-    "examples"
-  ]
+    "examples",
+    "manifest.json",
+    "manifest.mjs",
+    "manifest.d.mts"
+  ],
+  "absolutejs": {
+    "manifestContract": 2
+  }
 }
