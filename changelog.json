@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Upgrade the shared tracing dependency to Telemetry 0.5 and verify the tracing integration."
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.16.1"
+		},
+		{
+			"changes": [
+				{
 					"detail": "A capability call took its tool's concurrency slot before recording its `start` audit event, so an `onAudit` hook that threw on `start` left the slot taken for good, and a tool with `concurrency` set refused every later call with `CAPABILITY_CONCURRENCY_LIMIT` until the process restarted. The start is now recorded before the slot is taken; a throwing hook still fails that call, as before. Separately, a tool's `timeoutMs` timer was never cleared, so every call kept a timer pending for the full timeout after it had answered; it is now cleared when the call settles.",
 					"kind": "fixed",
 					"summary": "A throwing audit hook no longer locks a capability tool, and tool timeouts no longer linger"
