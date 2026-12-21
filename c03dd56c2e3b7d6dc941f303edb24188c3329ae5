@@ -1,0 +1,33 @@
+{
+  "algorithm": "Ed25519",
+  "trust": "Ephemeral signing key, local build only",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEArGOotYgtOreOzOl8wDGmewRp8bMpZEKATJvH2/YQ8g8=\n-----END PUBLIC KEY-----\n",
+  "signed": {
+    "commit": "c03dd56c2e3b7d6dc941f303edb24188c3329ae5",
+    "tree": "7d23f2f226ef0ea46ce6755440cd6b45f88a6052",
+    "repository": "https://github.com/absolutejs/isolated-jsc.git",
+    "scope": "Local checks and signed package. CI builds independently.",
+    "platform": "linux",
+    "architecture": "x64",
+    "proof": {
+      "bun": "1.4.2",
+      "command": [
+        "bash",
+        "-c",
+        "export name=isolated-jsc; set -e; bun install --frozen-lockfile; if [[ \"$name\" = sync || \"$name\" = rate-limit ]]; then export POSTGRES_PASSWORD=$(openssl rand -hex 16);id=$(docker run --rm -d --memory=480m --cpus=1 --tmpfs /var/lib/postgresql/data:size=200m -e POSTGRES_PASSWORD -p 127.0.0.1::5432 pgvector/pgvector:pg17);trap \"docker stop $id >/dev/null\" EXIT;for i in {1..20};do docker exec \"$id\" pg_isready -h 127.0.0.1 -U postgres >/dev/null && break;sleep 1;done;export DATABASE_URL=postgres://postgres:$POSTGRES_PASSWORD@$(docker port \"$id\" 5432/tcp)/postgres;\nexport ABS_SYNC_TEST_DATABASE_URL=$DATABASE_URL; fi; if [[ \"$name\" = sync ]]; then export LD_LIBRARY_PATH=\"$W/jsc/usr/lib/x86_64-linux-gnu\"; fi; if [[ \"$name\" = dispatch || \"$name\" = queue || \"$name\" = sync ]];then bun run typecheck; bun run build; bun run test; fi; bun run check:package; if [[ \"$name\" = isolated-jsc ]];then ISOLATED_JSC_BACKEND=worker \"$HOME/.bvm/versions/1.4.5+absolute.2/bun\" test tests/fetchHandler.test.ts; fi; bun pm pack --quiet --ignore-scripts --filename \"$W/$name.tgz\"; sha256sum \"$W/$name.tgz\""
+      ],
+      "contractVersion": 1,
+      "createdAt": "2026-12-21T11:11:01.948Z",
+      "sourceTree": "7d23f2f226ef0ea46ce6755440cd6b45f88a6052",
+      "attestation": {
+        "algorithm": "ed25519",
+        "keyId": "24647ed3945063224fb4d042d7e3480928b994cc733cfdc492ddc59246ff05a4",
+        "signature": "dCFkg8L7pcTG8sPk5v3EqZapKY8bnYnfJsRtTsCJ63ennJh2Vpp9wR+Bl835uZalUxenL4Z5Kyz6F71Z1KD2Ag=="
+      }
+    },
+    "artifact": "isolated-jsc.tgz",
+    "artifactSha256": "37a8d7d5a5a0015034ecc0f458a120090323c27ae5e1df630820bf106af6b299",
+    "logSha256": "a684e5b7d6f8bfae70d53fcd577c07eeaf417e315a4cf0f0023b61c7d4a9da50"
+  },
+  "signatureOfCompactJson": "3NnqahjHwJEsYwl22h2Q7q7fJWnUGjH/TrI5Ae/6Khaz/BJZsQxrvcExyWB78fstQz4kB4ZgcvGRYedXrA9mBg=="
+}
