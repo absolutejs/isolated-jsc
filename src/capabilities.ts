@@ -1,3 +1,10 @@
+import {
+  isolatedJscFailureKind,
+  recordIsolatedJscFailure,
+  recordIsolatedJscProblem,
+  recordIsolatedJscSuccess,
+  type IsolatedJscFailureKind,
+} from "./healthLog";
 import { Reference } from "./types";
 import { estimateResultBytes } from "./resultLimits";
 
@@ -271,18 +278,52 @@ export const createCapabilityAuditBuffer = <TContext = unknown>(
   };
 };
 
-const timeout = (tool: string, timeoutMs: number): Promise<never> =>
-  new Promise((_, reject) => {
-    setTimeout(() => {
-      reject(
-        new CapabilityError(
-          tool,
-          "CAPABILITY_TIMEOUT",
-          `Capability "${tool}" exceeded ${timeoutMs} ms`,
-        ),
-      );
-    }, timeoutMs);
-  });
+/* The handler's answer, or a timeout error. The timer is cleared either way,
+ * so a finished call leaves nothing pending. */
+const withTimeout = async <Value>(
+  tool: string,
+  run: Promise<Value>,
+  timeoutMs: number,
+): Promise<Value> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      run,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new CapabilityError(
+              tool,
+              "CAPABILITY_TIMEOUT",
+              `Capability "${tool}" exceeded ${timeoutMs} ms`,
+            ),
+          );
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/* What a tool's failure means for the tool. The guest asking for something
+ * it may not have, or sending bad input, is not the tool failing. */
+const toolFailureKind = (
+  error: Error,
+  stage: "done" | "input" | "output" | "run",
+): IsolatedJscFailureKind | undefined => {
+  // Bad input is the guest's; a throwing success audit is the hook's.
+  if (stage === "input" || stage === "done") return undefined;
+  if (stage === "output") return "output";
+  if (error instanceof CapabilityError && error.code === "CAPABILITY_TIMEOUT")
+    return "timeout";
+  if (
+    error instanceof CapabilityError &&
+    error.code === "CAPABILITY_OUTPUT_SIZE_LIMIT"
+  )
+    return "output";
+  return isolatedJscFailureKind(error);
+};
 
 export const createCapabilityBroker = <
   TTools extends Record<string, AnyCapabilityTool<any>>,
@@ -351,8 +392,17 @@ export const createCapabilityBroker = <
       return entry;
     });
 
+  /* A throwing audit hook still fails the call, as before, and is recorded. */
   const audit = (event: CapabilityAuditEvent<TContext>): void => {
-    options.onAudit?.(event);
+    const { onAudit } = options;
+    if (onAudit === undefined) return;
+    try {
+      onAudit(event);
+      recordIsolatedJscSuccess("hooks", "onAudit");
+    } catch (error) {
+      recordIsolatedJscFailure("hooks", "onAudit", error);
+      throw error;
+    }
   };
 
   const call = async (toolName: string, input?: unknown): Promise<unknown> => {
@@ -393,23 +443,28 @@ export const createCapabilityBroker = <
 
     const started = now();
     const redactedInput = auditInput(toolName, tool, input);
-    active.set(toolName, running + 1);
+    // The start is recorded before the slot is taken: a throwing audit hook
+    // fails this call without holding the tool's concurrency slot forever.
     audit({
       context: options.context,
       input: redactedInput,
       status: "start",
       tool: toolName,
     });
+    active.set(toolName, running + 1);
 
+    let stage: "done" | "input" | "output" | "run" = "input";
     try {
       const parsedInput =
         tool.validateInput === undefined ? input : tool.validateInput(input);
+      stage = "run";
       const run = Promise.resolve(tool.handler(parsedInput, options.context));
       const timeoutMs = tool.timeoutMs ?? options.defaultTimeoutMs;
       const rawOutput =
         timeoutMs === undefined
           ? await run
-          : await Promise.race([run, timeout(toolName, timeoutMs)]);
+          : await withTimeout(toolName, run, timeoutMs);
+      stage = "output";
       const output =
         tool.validateOutput === undefined
           ? rawOutput
@@ -419,6 +474,8 @@ export const createCapabilityBroker = <
         output,
         tool.maxOutputBytes ?? options.defaultMaxOutputBytes,
       );
+      stage = "done";
+      recordIsolatedJscSuccess("capabilities", toolName);
       audit({
         context: options.context,
         durationMs: now() - started,
@@ -431,6 +488,11 @@ export const createCapabilityBroker = <
     } catch (caught) {
       const error =
         caught instanceof Error ? caught : new Error(String(caught));
+      const kind = toolFailureKind(error, stage);
+      if (kind !== undefined)
+        recordIsolatedJscProblem("capabilities", toolName, kind);
+      else if (stage === "input")
+        recordIsolatedJscSuccess("capabilities", toolName);
       audit({
         context: options.context,
         durationMs: now() - started,
