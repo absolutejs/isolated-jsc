@@ -11,6 +11,13 @@
  */
 
 import {
+  isolatedJscFailureKind,
+  recordIsolatedJscFailure,
+  recordIsolatedJscFallback,
+  recordIsolatedJscSuccess,
+} from "./healthLog";
+import { watchIsolate } from "./healthWatch";
+import {
   type Callable,
   CompileError,
   type Context,
@@ -822,22 +829,41 @@ const makeCallable = (
 export const createIsolate = async (
   options: IsolateOptions = {},
 ): Promise<Isolate> => {
+  const requested =
+    options.backend ??
+    backendFromEnvironment() ??
+    applyIsolatePolicyOptions(options).backend ??
+    "auto";
+  try {
+    const isolate = watchIsolate(await startIsolate(options));
+    recordIsolatedJscSuccess("startup", isolate.backend);
+    return isolate;
+  } catch (error) {
+    recordIsolatedJscFailure("startup", requested, error);
+    throw error;
+  }
+};
+
+const backendFromEnvironment = () => {
+  // `ISOLATED_JSC_BACKEND` is useful for pinning the backend in test suites
+  // and for ops scripts that need consistent behaviour across machines with
+  // / without libJSC installed.
+  const envBackend = process.env.ISOLATED_JSC_BACKEND;
+  return envBackend === "auto" ||
+    envBackend === "ffi" ||
+    envBackend === "worker"
+    ? envBackend
+    : undefined;
+};
+
+const startIsolate = async (options: IsolateOptions): Promise<Isolate> => {
   const appliedOptions = applyIsolatePolicyOptions(options);
-  // Order: explicit option > env var > policy default > "auto". The env var
-  // (`ISOLATED_JSC_BACKEND`) is useful for pinning the backend in test
-  // suites and for ops scripts that need consistent behaviour across
-  // machines with / without libJSC installed.
-  const envBackend = process.env.ISOLATED_JSC_BACKEND as
-    | "auto"
-    | "ffi"
-    | "worker"
-    | undefined;
-  const envBackendOverride =
-    envBackend === "auto" || envBackend === "ffi" || envBackend === "worker"
-      ? envBackend
-      : undefined;
+  // Order: explicit option > env var > policy default > "auto".
   const backend =
-    options.backend ?? envBackendOverride ?? appliedOptions.backend ?? "auto";
+    options.backend ??
+    backendFromEnvironment() ??
+    appliedOptions.backend ??
+    "auto";
   const backendOptions = { ...appliedOptions, backend };
 
   if (backend === "worker") {
@@ -853,7 +879,10 @@ export const createIsolate = async (
   } catch (error) {
     if (backend === "ffi") throw error;
     if (appliedOptions.policy?.fallback.allowWorker === false) throw error;
-    // "auto": silently fall back to Worker.
+    // "auto": fall back to Worker, and tell the health checks why.
+    recordIsolatedJscFallback(
+      isolatedJscFailureKind(error) === "library" ? "library" : "ffi",
+    );
     return createIsolateWorker(backendOptions);
   }
 };

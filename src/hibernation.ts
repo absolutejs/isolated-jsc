@@ -55,6 +55,13 @@
  * ```
  */
 
+import {
+  isolatedJscPartId,
+  recordIsolatedJscFailure,
+  recordIsolatedJscProblem,
+  recordIsolatedJscSuccess,
+  watchIsolatedJscHook,
+} from "./healthLog";
 import { ABS_ATTRS, tracerOrNoop } from "@absolutejs/telemetry";
 import {
   createAdaptiveHibernationPolicy,
@@ -325,6 +332,7 @@ export const createHibernatingIsolatePool = (
   const hibernateAfterMs = options.hibernateAfterMs ?? 60_000;
   const sweepIntervalMs = options.sweepIntervalMs ?? 5_000;
   const store = options.hibernationStore ?? createInMemoryHibernationStore();
+  const poolPart = `pool:${isolatedJscPartId(store)}`;
   const checkpointOptions = options.checkpointOptions;
   const onTransition = options.onTransition;
   let adaptivePolicy =
@@ -357,13 +365,22 @@ export const createHibernatingIsolatePool = (
   let lastHibernateMs = 0;
   let draining = false;
 
+  /* A checkpoint that can't be deleted stays in the store; it is recorded. */
+  const forget = async (key: string): Promise<void> => {
+    try {
+      await store.delete(key);
+      recordIsolatedJscSuccess("hibernation", "delete");
+    } catch (error) {
+      recordIsolatedJscFailure("hibernation", "delete", error);
+    }
+  };
+
   const emit = (event: HibernationEvent): void => {
     if (onTransition === undefined) return;
-    try {
+    // Hook errors are observational only: recorded, never thrown.
+    watchIsolatedJscHook("onTransition", () => {
       onTransition(event);
-    } catch {
-      // Hook errors are observational only; swallow.
-    }
+    });
   };
 
   const stats = (): HibernatingPoolStats => {
@@ -377,7 +394,10 @@ export const createHibernatingIsolatePool = (
   };
 
   const evictLruIfNeeded = (): void => {
-    if (entries.size < maxSize) return;
+    if (entries.size < maxSize) {
+      recordIsolatedJscSuccess("pools", poolPart);
+      return;
+    }
     // Prefer dropping hibernated entries (cheap; only the checkpoint) over
     // active ones (require dispose). Within each band, drop oldest.
     const hibernated: Array<[string, HibernatedEntry]> = [];
@@ -396,7 +416,7 @@ export const createHibernatingIsolatePool = (
     for (const [key] of hibernated) {
       if (evicted >= target) break;
       entries.delete(key);
-      void Promise.resolve(store.delete(key)).catch(() => {});
+      void forget(key);
       evictionsTotal += 1;
       emit({ from: "hibernated", key, type: "evict" });
       evicted += 1;
@@ -409,6 +429,9 @@ export const createHibernatingIsolatePool = (
       emit({ from: "active", key, type: "evict" });
       evicted += 1;
     }
+    // Every entry is busy or waking, so the pool grows past its size.
+    if (evicted < target) recordIsolatedJscProblem("pools", poolPart, "full");
+    else recordIsolatedJscSuccess("pools", poolPart);
   };
 
   const disposeActiveEntry = async (entry: ActiveEntry): Promise<void> => {
@@ -445,7 +468,9 @@ export const createHibernatingIsolatePool = (
     }
     try {
       await store.put(key, checkpoint);
-    } catch {
+      recordIsolatedJscSuccess("hibernation", "save");
+    } catch (error) {
+      recordIsolatedJscFailure("hibernation", "save", error);
       // Storage failed — drop without leaving a half-hibernated marker.
       entries.delete(key);
       await disposeActiveEntry(entry);
@@ -542,12 +567,14 @@ export const createHibernatingIsolatePool = (
     let checkpoint: ContextCheckpoint | undefined;
     try {
       checkpoint = await store.get(key);
-    } catch {
+    } catch (error) {
+      recordIsolatedJscFailure("hibernation", "load", error);
       restoreFallbacksTotal += 1;
       emit({ key, reason: "store-error", type: "restore-fallback" });
       return spawnFresh(key, claim);
     }
     if (checkpoint === undefined) {
+      recordIsolatedJscProblem("hibernation", "load", "lost");
       // The store lost the checkpoint between hibernate and wake. Treat
       // the key as fresh — better than throwing.
       restoreFallbacksTotal += 1;
@@ -564,7 +591,7 @@ export const createHibernatingIsolatePool = (
       } catch {
         // The restore error remains authoritative.
       }
-      await Promise.resolve(store.delete(key)).catch(() => {});
+      await forget(key);
       restoreFallbacksTotal += 1;
       emit({ key, reason: "checkpoint-invalid", type: "restore-fallback" });
       return spawnFresh(key, claim);
@@ -578,6 +605,7 @@ export const createHibernatingIsolatePool = (
       state: "active",
     };
     entries.set(key, entry);
+    recordIsolatedJscSuccess("hibernation", "load");
     wakesTotal += 1;
     lastWakeMs = Date.now() - wakeStartedAt;
     emit({
@@ -633,7 +661,8 @@ export const createHibernatingIsolatePool = (
           let checkpoint: ContextCheckpoint | undefined;
           try {
             checkpoint = await store.get(key);
-          } catch {
+          } catch (error) {
+            recordIsolatedJscFailure("hibernation", "load", error);
             restoreFallbacksTotal += 1;
             emit({ key, reason: "store-error", type: "restore-fallback" });
             return spawnFresh(key, false);

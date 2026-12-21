@@ -5,6 +5,25 @@
 		{
 			"changes": [
 				{
+					"detail": "A capability call took its tool's concurrency slot before recording its `start` audit event, so an `onAudit` hook that threw on `start` left the slot taken for good, and a tool with `concurrency` set refused every later call with `CAPABILITY_CONCURRENCY_LIMIT` until the process restarted. The start is now recorded before the slot is taken; a throwing hook still fails that call, as before. Separately, a tool's `timeoutMs` timer was never cleared, so every call kept a timer pending for the full timeout after it had answered; it is now cleared when the call settles.",
+					"kind": "fixed",
+					"summary": "A throwing audit hook no longer locks a capability tool, and tool timeouts no longer linger"
+				},
+				{
+					"detail": "`@absolutejs/isolated-jsc/health` exports `createIsolatedJscHealthChecks` for `@absolutejs/health`: eleven described checks covering sandboxes that fail to start, the native backend falling back to the Worker (and why), sandboxes dying mid-run, code running past its own time limit, a high share of runs ending at their time, memory or result limits, sandboxes that can't be disposed, checkpoints that can't be saved or restored, hibernation stores that fail or lose state, capability tools that fail (judged per tool), pools growing past `maxSize`, and the app's `onAudit` and `onTransition` hooks throwing. Guest code throwing, not compiling or hitting its limits is never counted as the sandbox failing. Nothing to wire: an app that runs no sandbox passes. `@absolutejs/health` is an optional peer.",
+					"kind": "added",
+					"summary": "Health checks for sandboxes, hibernation, capability tools and pools",
+					"symbols": [
+						"createIsolatedJscHealthChecks"
+					]
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.16.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Expose the local JavaScriptCore resolver to focused Doctor checks without reporting system paths."
 				}

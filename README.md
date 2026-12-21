@@ -531,6 +531,37 @@ bun src/doctor.ts
 
 The doctor prints Bun/platform details, FFI backend availability, JavaScriptCore flavor/path when found, checked library paths when missing, and the install hint for the current platform. Pass `--json` for machine-readable CI or deployment checks.
 
+## Health checks
+
+`@absolutejs/isolated-jsc/health` gives `@absolutejs/health` eleven described checks, so a status page knows what each one means. All are for the team.
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createIsolatedJscHealthChecks } from "@absolutejs/isolated-jsc/health";
+
+const checker = createHealthChecker({
+  checks: createIsolatedJscHealthChecks(),
+});
+```
+
+There is nothing to wire: every isolate, pool, hibernating pool and capability broker in the process records what happens to it, and an app that runs no sandbox passes. Guest code throwing, not compiling or hitting its own limits is never counted as the sandbox failing.
+
+| Check                       | Fails or warns when                                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isolated_jsc_startup`      | New sandboxes can't start. A missing native library (with `backend: "ffi"`) or a required lockdown that's unavailable fails at once.                                    |
+| `isolated_jsc_backend`      | Warns when `backend: "auto"` fell back to the Worker, and says whether the library is missing or the native backend failed.                                             |
+| `isolated_jsc_crashes`      | Sandboxes die while running code.                                                                                                                                       |
+| `isolated_jsc_timeouts`     | Code is still running `stuckAfterMs` (default 10 s) past its own time limit.                                                                                            |
+| `isolated_jsc_limits`       | Warns when at least `limitShare` (default 25%) of 20 or more runs end at a time, memory or result limit.                                                                |
+| `isolated_jsc_disposal`     | Finished sandboxes can't be shut down, so their threads stay taken. Pools used to swallow this.                                                                         |
+| `isolated_jsc_checkpoints`  | A context's state can't be saved or restored.                                                                                                                           |
+| `isolated_jsc_hibernation`  | The hibernation store fails to save, load or delete, or a checkpoint is gone when a sandbox wakes.                                                                      |
+| `isolated_jsc_capabilities` | A capability tool fails, times out or answers too large or wrongly shaped, judged per tool (`observed.failing` names them). Unknown tools and bad input aren't counted. |
+| `isolated_jsc_pools`        | Warns when a pool grew past `maxSize` because every sandbox in it was busy.                                                                                             |
+| `isolated_jsc_hooks`        | Warns when the app's `onAudit` or `onTransition` throws.                                                                                                                |
+
+Options: `windowMs` (15 min), `failAfter` (3 in a row), `warnShare`, `limitShare`, `stuckAfterMs`, `graceMs` (failing checks pass for the first 2 min, with `observed.wouldBe`), `exclude`, `describe` and `group`. The log is per process. `@absolutejs/health` is an optional peer.
+
 ## Examples
 
 ```bash

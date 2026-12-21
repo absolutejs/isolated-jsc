@@ -18,6 +18,11 @@
  * Both used to roll their own lazy-spawn-by-key map. This factors the pattern.
  */
 
+import {
+  isolatedJscPartId,
+  recordIsolatedJscProblem,
+  recordIsolatedJscSuccess,
+} from "./healthLog";
 import { createIsolate } from "./isolate";
 import type { Isolate, IsolateOptions } from "./types";
 
@@ -128,6 +133,7 @@ export const createIsolatePool = (
   const sweepIntervalMs = options.sweepIntervalMs ?? 5_000;
 
   const entries = new Map<string, Entry>();
+  const poolPart = `pool:${isolatedJscPartId(entries)}`;
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
   // 0.10.0 counters surfaced via metrics().
@@ -205,6 +211,11 @@ export const createIsolatePool = (
       throw new Error("isolate pool is draining; refused new key");
     }
     evictLruSyncIfNeeded();
+    // Every isolate is busy, so nothing could be evicted: the pool grows
+    // past its size.
+    if (entries.size >= maxSize)
+      recordIsolatedJscProblem("pools", poolPart, "full");
+    else recordIsolatedJscSuccess("pools", poolPart);
     spawnsTotal += 1;
     const fresh: Entry = {
       isolate: createIsolate(isolateOptions),
