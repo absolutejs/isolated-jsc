@@ -2,7 +2,7 @@
  * Worker-side entry point. Spawned by the host as a Bun `Worker`; from here on
  * we live in our own JSC VM with our own heap. We never `import` anything that
  * touches the host's filesystem / network beyond `bun:jsc` (debug primitives:
- * `heapSize`).
+ * `heapSize` and `heapStats`).
  *
  * Hardening (T2.1): user-script `globalThis` is *not* the worker's `globalThis`.
  * We delete deletable host-capability globals (fetch, process, Worker, etc.)
@@ -22,6 +22,7 @@
  */
 
 import * as jsc from "bun:jsc";
+import { workerHeapBytes } from "./workerHeap";
 import type {
   WireMetrics,
   HostMessage,
@@ -546,7 +547,7 @@ const trackSandboxTimers = (): void => {
 const startMemoryWatchdog = (): void => {
   const memoryLimitBytes = memoryLimitMb * 1024 * 1024;
   const check = (): void => {
-    const observedBytes = jsc.heapSize();
+    const observedBytes = workerHeapBytes(jsc);
     if (observedBytes > memoryLimitBytes) {
       postMessageToHost({
         type: "fatal",
@@ -636,17 +637,21 @@ const roundMs = (ms: number): number => Math.round(ms * 1000) / 1000;
  * `process.threadCpuUsage` it falls back to wall time and says so. */
 const finishMetrics = (start: MetricsStart): WireMetrics => {
   const wallMs = roundMs(nowSafe() - start.wall);
-  const heapBytes = jsc.heapSize();
   if (start.cpu !== undefined && threadCpuUsage !== undefined) {
     const used = threadCpuUsage(start.cpu);
     return {
       cpuMs: roundMs((used.user + used.system) / 1000),
       cpuSource: "thread",
-      heapBytes,
+      heapBytes: workerHeapBytes(jsc),
       wallMs,
     };
   }
-  return { cpuMs: wallMs, cpuSource: "wall", heapBytes, wallMs };
+  return {
+    cpuMs: wallMs,
+    cpuSource: "wall",
+    heapBytes: workerHeapBytes(jsc),
+    wallMs,
+  };
 };
 
 // ─── Dispatch ───────────────────────────────────────────────────────────────
@@ -845,7 +850,7 @@ const handleMessage = async (event: MessageEvent): Promise<void> => {
           return {
             id: request.id,
             ok: true,
-            result: jsc.heapSize(),
+            result: workerHeapBytes(jsc),
           };
         }
         default: {
