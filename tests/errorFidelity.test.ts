@@ -144,10 +144,11 @@ describe("script.runWithMetrics", () => {
   test("cpuMs reflects actual run time (busy loop ~> measurable)", async () => {
     isolate = await createIsolate();
     const context = await isolate.createContext();
+    // A shorter loop can finish between thread CPU accounting ticks on Bun 1.5.
     const script = await isolate.compileScript(`
       (() => {
         let n = 0;
-        for (let i = 0; i < 5_000_000; i++) n += i;
+        for (let i = 0; i < 25_000_000; i++) n += i;
         return n;
       })()
     `);
