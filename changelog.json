@@ -5,6 +5,17 @@
 		{
 			"changes": [
 				{
+					"detail": "When a live worker reports zero bytes, the memory watchdog, run metrics and explicit heap queries now use a detailed heap reading. CPU measurements finish before the extra work.",
+					"kind": "fixed",
+					"summary": "Recover zero heap samples in Bun workers"
+				}
+			],
+			"date": "2026-12-31",
+			"version": "0.16.2"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "Upgrade the shared tracing dependency to Telemetry 0.5 and verify the tracing integration."
 				}
